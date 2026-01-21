@@ -41,8 +41,8 @@ def init_db():
     conn.close()
 
 
-def generate_code(length=6):
-    """Generate a random Base62 code"""
+def generate_code(length=4):
+    """Generate a random Base62 code (default 4 chars, expandable on collisions)"""
     return ''.join(random.choices(BASE62_CHARS, k=length))
 
 
@@ -71,15 +71,23 @@ def create_short_url(long_url, custom_code=None):
             raise Exception(f"Custom code '{custom_code}' is already taken")
         code = custom_code
     else:
-        # Generate random code
-        max_attempts = 10
+        # Generate random code starting at 4 chars; expand length if collisions occur
         code = None
-        for _ in range(max_attempts):
-            code = generate_code()
-            if not code_exists(code):
+        min_length = 4
+        max_length = 10
+        attempts_per_length = 20
+
+        for length in range(min_length, max_length + 1):
+            for _ in range(attempts_per_length):
+                candidate = generate_code(length)
+                if not code_exists(candidate):
+                    code = candidate
+                    break
+            if code:
                 break
-        else:
-            raise Exception("Failed to generate unique code after multiple attempts")
+
+        if not code:
+            raise Exception("Failed to generate unique code after multiple attempts. Please try again or choose a custom code.")
     
     conn = get_db_connection()
     cursor = conn.cursor()
