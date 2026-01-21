@@ -1,13 +1,17 @@
 import { useState, useEffect } from 'react'
+import Statistics from './Statistics'
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000'
 
 function App() {
   const [longUrl, setLongUrl] = useState('')
+  const [customCode, setCustomCode] = useState('')
   const [shortUrl, setShortUrl] = useState(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const [recentLinks, setRecentLinks] = useState([])
+  const [deleting, setDeleting] = useState(null)
+  const [statsOpen, setStatsOpen] = useState(null)
 
   useEffect(() => {
     fetchRecentLinks()
@@ -37,7 +41,10 @@ function App() {
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ long_url: longUrl }),
+        body: JSON.stringify({ 
+          long_url: longUrl,
+          custom_code: customCode 
+        }),
       })
 
       const data = await response.json()
@@ -45,6 +52,7 @@ function App() {
       if (response.ok) {
         setShortUrl(data.short_url)
         setLongUrl('')
+        setCustomCode('')
         // Refresh recent links
         fetchRecentLinks()
       } else {
@@ -55,6 +63,55 @@ function App() {
     } finally {
       setLoading(false)
     }
+  }
+
+  const handleDelete = async (code) => {
+    if (!confirm(`Delete short URL "${code}"?`)) return
+    
+    setDeleting(code)
+    try {
+      const response = await fetch(`${API_BASE_URL}/api/links/${code}`, {
+        method: 'DELETE',
+      })
+
+      if (response.ok) {
+        // Refresh recent links
+        fetchRecentLinks()
+      } else {
+        const data = await response.json()
+        alert(data.error || 'Failed to delete link')
+      }
+    } catch (err) {
+      alert('Network error. Make sure the backend is running.')
+    } finally {
+      setDeleting(null)
+    }
+  }
+
+  const handleShortLinkClick = async (e, link) => {
+    e.preventDefault()
+    
+    try {
+      // Track click on backend
+      const response = await fetch(`${API_BASE_URL}/api/click/${link.code}`, {
+        method: 'POST',
+      })
+
+      if (response.ok) {
+        const data = await response.json()
+        // Update the link's click count in the UI immediately
+        setRecentLinks((prevLinks) =>
+          prevLinks.map((l) =>
+            l.code === link.code ? { ...l, clicks: data.clicks } : l
+          )
+        )
+      }
+    } catch (err) {
+      console.error('Failed to track click:', err)
+    }
+
+    // Open link in new tab after tracking
+    window.open(link.short_url, '_blank')
   }
 
   const formatDate = (isoString) => {
@@ -79,6 +136,17 @@ function App() {
               onChange={(e) => setLongUrl(e.target.value)}
               placeholder="Enter your long URL here..."
               className="input"
+              disabled={loading}
+            />
+          </div>
+          
+          <div className="input-group">
+            <input
+              type="text"
+              value={customCode}
+              onChange={(e) => setCustomCode(e.target.value)}
+              placeholder="Custom short code (optional, 3-20 chars)"
+              className="input input-custom"
               disabled={loading}
             />
             <button type="submit" className="button" disabled={loading}>
@@ -109,14 +177,13 @@ function App() {
                   <div className="link-info">
                     <div className="link-row">
                       <span className="label">Short:</span>
-                      <a 
-                        href={link.short_url} 
-                        target="_blank" 
-                        rel="noopener noreferrer"
-                        className="link"
+                      <button
+                        onClick={(e) => handleShortLinkClick(e, link)}
+                        className="link-button"
+                        title="Click to open in new tab (tracks click)"
                       >
                         {link.short_url}
-                      </a>
+                      </button>
                     </div>
                     <div className="link-row">
                       <span className="label">Long:</span>
@@ -126,6 +193,26 @@ function App() {
                       <span className="label">Created:</span>
                       <span className="date">{formatDate(link.created_at)}</span>
                     </div>
+                    <div className="link-row">
+                      <span className="label">Clicks:</span>
+                      <span className="clicks">{link.clicks || 0}</span>
+                    </div>
+                  </div>
+                  <div className="link-actions">
+                    <button 
+                      className="stats-button"
+                      onClick={() => setStatsOpen(link)}
+                      title="View statistics"
+                    >
+                      📊
+                    </button>
+                    <button 
+                      className="delete-button"
+                      onClick={() => handleDelete(link.code)}
+                      disabled={deleting === link.code}
+                    >
+                      {deleting === link.code ? '...' : '🗑️'}
+                    </button>
                   </div>
                 </div>
               ))}
@@ -133,6 +220,14 @@ function App() {
           )}
         </div>
       </div>
+
+      {statsOpen && (
+        <Statistics 
+          code={statsOpen.code}
+          longUrl={statsOpen.long_url}
+          onClose={() => setStatsOpen(null)}
+        />
+      )}
     </div>
   )
 }
